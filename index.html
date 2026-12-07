@@ -1,0 +1,1365 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>介護のミカタ Ver.2.6</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+  <style>
+    body { font-family: 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif; background-color: #0f172a; user-select: none; -webkit-user-select: none; }
+    .app-container { width: 100%; max-width: 1024px; height: 100vh; margin: 0 auto; background: #f8fafc; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5); }
+    .main-area { flex: 1; overflow-y: auto; }
+    @keyframes scannerPulse { 0% { transform: translateY(-100%); } 50% { transform: translateY(100%); } 100% { transform: translateY(-100%); } }
+    .scan-line { animation: scannerPulse 2s infinite linear; }
+    .prevent-ios-select {
+      -webkit-touch-callout: none !important;
+      -webkit-user-select: none !important;
+      user-select: none !important;
+      touch-action: none !important;
+    }
+  </style>
+</head>
+<body class="flex items-center justify-center min-h-screen">
+
+  <div id="appScreen" class="app-container text-slate-800 relative">
+
+    <!-- HEADER -->
+    <header class="bg-slate-900 text-white px-4 py-3 flex items-center justify-between shrink-0">
+      <div class="flex items-center space-x-2.5">
+        <div class="w-9 h-9 rounded-xl bg-teal-600 flex items-center justify-center text-white font-bold shadow"><i class="fa-solid fa-heart-pulse text-lg"></i></div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="font-bold text-base text-teal-400">介護のミカタ</h1>
+            <span class="bg-teal-900 text-teal-300 text-[10px] px-1.5 py-0.5 rounded font-mono">Ver.2.6</span>
+          </div>
+          <p class="text-xs text-slate-400">鳥取エリアモード・日次自動リセット連動版</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="openAdminArchiveModal()" class="relative bg-slate-800 hover:bg-slate-700 text-xs text-sky-300 border border-slate-700 rounded-lg px-2.5 py-2 flex items-center gap-1.5 font-bold transition">
+          <i class="fa-solid fa-vault text-sm"></i>
+          <span class="hidden sm:inline">管理者保管庫</span>
+          <span id="adminArchiveBadge" class="hidden bg-sky-500 text-slate-950 text-[10px] font-extrabold px-1.5 py-0.2 rounded-full">0</span>
+        </button>
+        <button onclick="openGuideModal()" class="bg-slate-800 hover:bg-slate-700 text-xs text-amber-300 border border-slate-700 rounded-lg px-2.5 py-2 flex items-center gap-1 font-bold transition">
+          <i class="fa-solid fa-circle-question text-sm"></i>
+          <span class="hidden sm:inline">使い方</span>
+        </button>
+        <button onclick="openStaffModal()" class="bg-slate-800 hover:bg-slate-700 text-xs text-teal-300 border border-slate-700 rounded-lg px-3 py-2 flex items-center gap-1.5 font-bold transition">
+          <i class="fa-solid fa-user-lock text-teal-400"></i>
+          <span id="currentStaffLabel">渡辺 (新人)</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 管理者保存完了・現場データ削除通知バナー -->
+    <div id="archiveNoticeBanner" class="hidden bg-sky-900 text-white px-4 py-2 text-xs flex items-center justify-between border-b border-sky-700 shrink-0">
+      <div class="flex items-center gap-2">
+        <i class="fa-solid fa-circle-check text-sky-300 text-sm"></i>
+        <span id="archiveNoticeText" class="font-bold">管理者側が保存しました。現場端末の記録を削除しました。</span>
+      </div>
+      <button onclick="dismissArchiveBanner()" class="text-sky-200 hover:text-white px-2 py-0.5 rounded border border-sky-700 text-[11px]">閉じる</button>
+    </div>
+
+    <!-- BANNER -->
+    <div class="bg-teal-700 text-white px-4 py-2.5 flex items-center justify-between shrink-0 shadow-sm">
+      <div class="flex items-center space-x-2.5 min-w-0">
+        <i class="fa-solid fa-circle-user text-teal-200 text-2xl shrink-0"></i>
+        <div class="truncate">
+          <span class="text-xs text-teal-200 block">現在の照合利用者:</span>
+          <p class="font-bold text-base leading-tight truncate" id="bannerResidentName">未照合（QRコードをかざしてください）</p>
+        </div>
+      </div>
+      <button onclick="openQRModal()" class="shrink-0 bg-white text-teal-800 hover:bg-teal-50 font-bold text-xs px-3 py-2 rounded-lg shadow flex items-center gap-1.5 transition">
+        <i class="fa-solid fa-qrcode"></i>
+        <span>次のQR読取</span>
+      </button>
+    </div>
+
+    <!-- MAIN -->
+    <main class="main-area bg-slate-100 p-4 md:grid md:grid-cols-12 md:gap-5 space-y-4 md:space-y-0">
+
+      <!-- 左カラム：QR照会＆プロフィール -->
+      <section id="tab-profile" class="tab-pane md:col-span-5 space-y-4">
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="font-bold text-base text-slate-800 flex items-center gap-2"><i class="fa-solid fa-qrcode text-teal-600"></i> 利用者 QR照会</h2>
+            <span class="bg-teal-100 text-teal-800 text-xs font-bold px-2.5 py-0.5 rounded-full">連続スキャン対応</span>
+          </div>
+          <button type="button" onclick="openQRModal()" class="w-full bg-gradient-to-r from-teal-600 to-teal-700 hover:from-teal-500 hover:to-teal-600 text-white font-bold py-3.5 px-4 rounded-xl shadow transition flex items-center justify-center space-x-2 text-base">
+            <i class="fa-solid fa-camera text-xl"></i><span>カメラでQRスキャン</span>
+          </button>
+          <div class="pt-1 border-t border-slate-100">
+            <p class="text-xs text-slate-500 mb-1.5 font-medium">※カメラが読めない場合の手動切替:</p>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" onclick="manualSelectResident('suzuki')" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2 rounded-lg border border-slate-200">鈴木様</button>
+              <button type="button" onclick="manualSelectResident('yamamoto')" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2 rounded-lg border border-slate-200">山本様</button>
+              <button type="button" onclick="manualSelectResident('tanaka')" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2 rounded-lg border border-slate-200">田中様</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="residentDetailCard" class="space-y-3"></div>
+      </section>
+
+      <!-- 右カラム：服薬・記録・日報 -->
+      <div class="md:col-span-7 space-y-4">
+
+        <!-- TAB 2: MEDICATION CHECK -->
+        <section id="tab-medication" class="tab-pane hidden md:block space-y-4">
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h2 class="font-bold text-base text-slate-800 flex items-center gap-2"><i class="fa-solid fa-pills text-teal-600"></i> お薬チェック（安全確認）</h2>
+              <span id="medHeaderBadge" class="bg-emerald-100 text-emerald-800 text-xs font-bold px-2.5 py-0.5 rounded-full">手動長押し必須</span>
+            </div>
+            <div id="medicationContent"></div>
+          </div>
+        </section>
+
+        <!-- TAB 3: VOICE MEMO -->
+        <section id="tab-memo" class="tab-pane hidden md:block space-y-4">
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h2 class="font-bold text-base text-slate-800"><i class="fa-solid fa-microphone text-teal-600"></i> 現場メモ・AI処方連携ナビ</h2>
+              <span class="text-[11px] text-slate-500">体調異常時は服薬画面へ自動警告</span>
+            </div>
+            <div class="relative">
+              <textarea id="memoInput" oninput="updateAiAnalysis()" rows="3" class="w-full text-sm p-3 border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500" placeholder="例：「風邪の症状あり」「熱っぽい」「めまいがする」などを入力..."></textarea>
+              <button id="voiceBtn" onclick="toggleVoiceInput()" class="absolute right-3 bottom-3 w-9 h-9 rounded-full bg-teal-100 hover:bg-teal-200 text-teal-700 flex items-center justify-center transition" title="サンプル音声入力"><i class="fa-solid fa-microphone text-base"></i></button>
+            </div>
+            <div id="aiPanelBox" class="bg-slate-900 text-white rounded-xl p-3.5 space-y-2 text-sm transition-colors">
+              <div class="flex justify-between items-center text-teal-400 font-bold border-b border-slate-800 pb-1.5">
+                <span>🤖 AI状態判定・服薬安全ナビ</span>
+                <span id="aiRiskBadge" class="bg-emerald-900 text-emerald-300 text-xs px-2.5 py-0.5 rounded">🟢 正常</span>
+              </div>
+              <p id="aiSummaryText" class="text-slate-200 text-xs leading-relaxed">要約結果がここに表示されます...</p>
+              <div id="aiActionBox" class="bg-slate-800 p-2.5 rounded-lg text-xs text-teal-300 border border-slate-700">
+                <span class="font-bold block text-teal-400 mb-1">📌 処方・服薬の対応指示（医療安全ナビ）:</span>
+                <p id="aiNextActionText" class="text-slate-200 leading-relaxed">入力内容に応じて自動提示されます...</p>
+              </div>
+            </div>
+            <button onclick="saveNoteToTimeline()" class="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-3.5 rounded-xl text-sm shadow transition flex items-center justify-center gap-1.5"><i class="fa-solid fa-floppy-disk"></i> タイムライン日報へ保存（服薬画面へ反映）</button>
+          </div>
+
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+            <div class="flex flex-wrap justify-between items-center gap-1 border-b border-slate-100 pb-2">
+              <h3 class="font-bold text-base text-slate-800 flex items-center gap-1.5">
+                <i class="fa-solid fa-clock-rotate-left text-teal-600"></i>
+                <span>本日の記録（<span id="currentOperationDateLabel"></span>）</span>
+              </h3>
+              <span class="text-[11px] text-sky-700 font-bold">※日付変更・5件超過で管理者保管庫へ退避</span>
+            </div>
+            <div id="timelineContainer" class="space-y-3 max-h-64 overflow-y-auto"></div>
+          </div>
+        </section>
+
+        <!-- TAB 4: DAILY REPORT -->
+        <section id="tab-report" class="tab-pane hidden md:block space-y-4">
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3 text-sm">
+            <h2 class="font-bold text-base text-slate-800 border-b border-slate-100 pb-2"><i class="fa-solid fa-file-invoice text-teal-600"></i> Web日報サマリー</h2>
+            <div class="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
+              <p class="text-xs text-slate-500">担当スタッフ:<br><strong id="reportStaff" class="text-sm text-slate-800">渡辺 (新人)</strong></p>
+              <p class="text-xs text-slate-500">本日の服薬進捗:<br><strong id="reportMedStatus" class="text-sm text-emerald-700">3名中 0名 完了</strong></p>
+            </div>
+            <div>
+              <p class="font-bold text-xs text-slate-600 mb-1.5">・申し送り履歴一覧（本日分のみ保持）:</p>
+              <div id="reportHandover" class="bg-slate-50 p-3 rounded-xl border border-slate-200 max-h-48 overflow-y-auto text-xs space-y-2">記録なし</div>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+
+    <!-- NAV BAR（スマホ画面のみ表示） -->
+    <nav class="md:hidden bg-white border-t border-slate-200 px-2 py-2 grid grid-cols-4 gap-1 shrink-0">
+      <button onclick="switchTab('tab-profile')" id="nav-tab-profile" class="nav-btn flex flex-col items-center py-1 text-teal-600 font-bold"><i class="fa-solid fa-qrcode text-lg"></i><span class="text-xs">① 照会</span></button>
+      <button onclick="switchTab('tab-medication')" id="nav-tab-medication" class="nav-btn flex flex-col items-center py-1 text-slate-400"><i class="fa-solid fa-pills text-lg"></i><span class="text-xs">② 服薬</span></button>
+      <button onclick="switchTab('tab-memo')" id="nav-tab-memo" class="nav-btn flex flex-col items-center py-1 text-slate-400"><i class="fa-solid fa-microphone text-lg"></i><span class="text-xs">③ 記録</span></button>
+      <button onclick="switchTab('tab-report')" id="nav-tab-report" class="nav-btn flex flex-col items-center py-1 text-slate-400"><i class="fa-solid fa-file-invoice text-lg"></i><span class="text-xs">④ 日報</span></button>
+    </nav>
+
+    <!-- 管理者保存・データ削除通知モーダル -->
+    <div id="archiveCompleteModal" class="hidden absolute inset-0 bg-slate-900/90 z-50 flex items-center justify-center p-4">
+      <div class="bg-white rounded-2xl p-5 w-full max-w-sm space-y-4 text-slate-800 shadow-2xl border-2 border-sky-500">
+        <div class="flex items-center gap-3 text-sky-700 border-b border-slate-100 pb-3">
+          <div class="w-10 h-10 rounded-full bg-sky-100 flex items-center justify-center shrink-0">
+            <i class="fa-solid fa-cloud-arrow-up text-xl text-sky-600"></i>
+          </div>
+          <div>
+            <h3 class="font-extrabold text-base">管理者保管庫へ保存完了</h3>
+            <p class="text-xs text-slate-500">現場端末のデータ自動整理通知</p>
+          </div>
+        </div>
+        <div class="bg-sky-50 border border-sky-200 rounded-xl p-3.5 space-y-1.5 text-xs text-sky-950">
+          <p class="font-bold text-sm text-sky-900">管理者側が保存しました。データを削除します。</p>
+          <p id="archiveModalDetail" class="leading-relaxed text-sky-800">前日分または上限超過の記録を管理者保管庫へ移動し、現場端末の一覧から削除しました。</p>
+        </div>
+        <button onclick="closeArchiveCompleteModal()" class="w-full py-3 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-bold text-sm shadow">確認して閉じる</button>
+      </div>
+    </div>
+
+    <!-- 管理者保管庫モーダル -->
+    <div id="adminArchiveModal" class="hidden absolute inset-0 bg-slate-900/90 z-50 flex items-center justify-center p-4">
+      <div class="bg-white rounded-2xl p-5 w-full max-w-lg space-y-3 text-slate-800 shadow-2xl max-h-[88vh] flex flex-col">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 shrink-0">
+          <div>
+            <h3 class="font-bold text-lg text-sky-800 flex items-center gap-2"><i class="fa-solid fa-vault"></i> 管理者保管庫（最大30件保持）</h3>
+            <p class="text-xs text-slate-500">※30件超過分は古い順に自動整理 / CSV出力後に一括空化可能</p>
+          </div>
+          <button onclick="closeAdminArchiveModal()" class="text-slate-400 hover:text-slate-600 text-lg"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+
+        <!-- 保管庫管理アクションバー -->
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200 shrink-0">
+          <span class="text-xs text-slate-600 font-bold">保管件数: <strong id="adminArchiveTotalCount" class="text-sky-700">0</strong> / 30 件</span>
+          <div class="flex items-center gap-1.5">
+            <button onclick="exportArchiveToCSV()" class="px-2.5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg font-bold text-xs flex items-center gap-1 shadow-sm transition">
+              <i class="fa-solid fa-file-csv"></i> CSV出力
+            </button>
+            <button onclick="clearAllAdminArchive()" class="px-2.5 py-1.5 bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-300 rounded-lg font-bold text-xs flex items-center gap-1 transition">
+              <i class="fa-solid fa-trash-can"></i> 保管庫を空にする
+            </button>
+          </div>
+        </div>
+
+        <!-- 日付別折りたたみリスト -->
+        <div id="adminArchiveList" class="space-y-2.5 overflow-y-auto flex-1 pr-1"></div>
+
+        <div class="pt-2 border-t border-slate-100 flex flex-wrap justify-between items-center gap-2 shrink-0">
+          <button onclick="simulateNextDayRollover()" class="px-3 py-2 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded-xl font-bold text-xs flex items-center gap-1 transition" title="0時を過ぎて翌日になった動きをテストします">
+            <i class="fa-solid fa-calendar-day"></i> 日付変更テスト（翌日へ）
+          </button>
+          <button onclick="closeAdminArchiveModal()" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold text-xs">閉じる</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- TUTORIAL / GUIDE MODAL -->
+    <div id="guideModal" class="hidden absolute inset-0 bg-slate-900/90 z-50 flex items-center justify-center p-4">
+      <div class="bg-white rounded-2xl p-5 w-full max-w-md space-y-4 text-slate-800 shadow-2xl">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+          <h3 class="font-bold text-lg text-teal-700 flex items-center gap-2"><i class="fa-solid fa-book-open"></i> 介護のミカタ 使い方ガイド</h3>
+          <button onclick="closeGuideModal()" class="text-slate-400 hover:text-slate-600 text-lg"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="space-y-3 text-sm">
+          <div class="bg-teal-50 p-3 rounded-xl border border-teal-200 flex gap-3 items-start">
+            <span class="bg-teal-600 text-white font-bold w-6 h-6 rounded-full flex items-center justify-center shrink-0 text-xs mt-0.5">1</span>
+            <div>
+              <p class="font-bold text-teal-900">QRコードで利用者を照合しプロフィール確認</p>
+              <p class="text-xs text-teal-800 mt-0.5">「カメラでQRスキャン」または手動切替で利用者を選ぶと、アレルギーやケアの知恵が表示されます。</p>
+            </div>
+          </div>
+          <div class="bg-amber-50 p-3 rounded-xl border border-amber-200 flex gap-3 items-start">
+            <span class="bg-amber-600 text-white font-bold w-6 h-6 rounded-full flex items-center justify-center shrink-0 text-xs mt-0.5">2</span>
+            <div>
+              <p class="font-bold text-amber-900">注意事項を確認し、音と振動の3秒長押しで服薬完了</p>
+              <p class="text-xs text-amber-800 mt-0.5">長押し中は1秒ごとにカウント音が鳴り、3秒完了でチャイム音とともに記録されます。</p>
+            </div>
+          </div>
+          <div class="bg-sky-50 p-3 rounded-xl border border-sky-200 flex gap-3 items-start">
+            <span class="bg-sky-600 text-white font-bold w-6 h-6 rounded-full flex items-center justify-center shrink-0 text-xs mt-0.5">3</span>
+            <div>
+              <p class="font-bold text-sky-900">日付変更＆5件超過で管理者保管庫へ一括退避</p>
+              <p class="text-xs text-sky-800 mt-0.5">保管庫は最大30件まで自動ローテーションし、CSV出力や一括クリアでスッキリ管理できます。</p>
+            </div>
+          </div>
+        </div>
+        <button onclick="closeGuideModal()" class="w-full py-3 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-bold text-sm shadow">理解してはじめる</button>
+      </div>
+    </div>
+
+    <!-- STAFF AUTH MODAL -->
+    <div id="staffAuthModal" class="hidden absolute inset-0 bg-slate-900/90 z-50 flex items-center justify-center p-4">
+      <div class="bg-white rounded-2xl p-5 w-full max-w-xs space-y-4 text-slate-800">
+        <div class="text-center">
+          <i class="fa-solid fa-shield-halved text-3xl text-teal-600 mb-1"></i>
+          <h3 class="font-bold text-base">スタッフ切り替え認証</h3>
+          <p class="text-xs text-slate-500">セキュリティ保護のためPINコードを入力</p>
+        </div>
+        <div class="space-y-2">
+          <label class="text-xs font-bold text-slate-700">切り替え先アカウント:</label>
+          <select id="targetStaffSelect" class="w-full text-sm border border-slate-300 rounded-lg p-2 bg-slate-50">
+            <option value="渡辺 (新人)">👤 渡辺 (新人)</option>
+            <option value="佐藤 (ベテラン)">⭐ 佐藤 (ベテラン)</option>
+          </select>
+        </div>
+        <div class="space-y-1">
+          <label class="text-xs font-bold text-slate-700">暗証番号 (PIN):</label>
+          <input type="password" id="pinInput" placeholder="初期値: 1234" maxlength="4" class="w-full text-center text-lg font-mono tracking-widest border border-slate-300 rounded-lg p-2">
+          <p id="pinErrorMsg" class="text-xs text-rose-600 font-bold hidden text-center">PINコードが正しくありません</p>
+        </div>
+        <div class="flex gap-2 pt-1">
+          <button onclick="closeStaffModal()" class="w-1/2 py-2.5 text-xs border border-slate-300 rounded-xl font-bold text-slate-600">キャンセル</button>
+          <button onclick="verifyAndChangeStaff()" class="w-1/2 py-2.5 text-xs bg-teal-600 text-white rounded-xl font-bold">認証して変更</button>
+        </div>
+        <div class="text-center pt-1 border-t border-slate-100">
+          <button onclick="openChangePinModal()" class="text-xs text-teal-600 underline font-medium">🔑 暗証番号(PIN)の変更はこちら</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- PIN CHANGE MODAL -->
+    <div id="pinChangeModal" class="hidden absolute inset-0 bg-slate-900/90 z-50 flex items-center justify-center p-4">
+      <div class="bg-white rounded-2xl p-5 w-full max-w-xs space-y-3 text-slate-800">
+        <div class="text-center">
+          <i class="fa-solid fa-key text-3xl text-teal-600 mb-1"></i>
+          <h3 class="font-bold text-base">暗証番号(PIN)の変更</h3>
+        </div>
+        <div class="space-y-1">
+          <label class="text-xs font-bold text-slate-700">現在のPIN:</label>
+          <input type="password" id="currentPinInput" placeholder="現在の4桁" maxlength="4" class="w-full text-center text-base font-mono border border-slate-300 rounded-lg p-1.5">
+        </div>
+        <div class="space-y-1">
+          <label class="text-xs font-bold text-slate-700">新しいPIN (4桁):</label>
+          <input type="password" id="newPinInput" placeholder="新しい4桁" maxlength="4" class="w-full text-center text-base font-mono border border-slate-300 rounded-lg p-1.5">
+        </div>
+        <div class="space-y-1">
+          <label class="text-xs font-bold text-slate-700">新しいPIN (再入力):</label>
+          <input type="password" id="confirmPinInput" placeholder="もう一度入力" maxlength="4" class="w-full text-center text-base font-mono border border-slate-300 rounded-lg p-1.5">
+        </div>
+        <p id="pinChangeErrorMsg" class="text-xs text-rose-600 font-bold hidden text-center"></p>
+        <div class="flex gap-2 pt-2">
+          <button onclick="closeChangePinModal()" class="w-1/2 py-2.5 text-xs border border-slate-300 rounded-xl font-bold text-slate-600">キャンセル</button>
+          <button onclick="saveNewPin()" class="w-1/2 py-2.5 text-xs bg-teal-600 text-white rounded-xl font-bold">変更を保存</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- QR AUTO-SCAN MODAL -->
+    <div id="qrModal" class="hidden absolute inset-0 bg-slate-900/95 z-50 flex flex-col items-center justify-center p-4 text-white space-y-4">
+      <div class="relative w-72 h-72 border-4 border-teal-400 rounded-2xl overflow-hidden bg-slate-950 flex flex-col items-center justify-center shadow-2xl">
+        <video id="cameraVideo" class="w-full h-full object-cover hidden" playsinline muted></video>
+        <canvas id="qrCanvas" class="hidden"></canvas>
+        <div class="pointer-events-none absolute inset-6 border-2 border-dashed border-teal-300/70 rounded-xl"></div>
+        <div id="scanPlaceholder" class="flex flex-col items-center space-y-2 p-4 text-center">
+          <div class="scan-line absolute top-0 left-0 w-full h-1 bg-teal-400 shadow-[0_0_15px_#2dd4bf]"></div>
+          <i class="fa-solid fa-camera text-5xl text-teal-500 animate-pulse"></i>
+          <p class="text-xs text-teal-300 font-bold" id="scanStatusText">カメラにQRコードをかざしてください</p>
+        </div>
+      </div>
+      <p class="text-sm text-slate-200 text-center font-medium">枠内にQRコードを入れると利用者のプロフィールを表示します</p>
+      <button type="button" onclick="closeQRModal()" class="bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 px-5 py-2.5 rounded-xl border border-slate-600">キャンセルして閉じる</button>
+    </div>
+
+  </div>
+
+  <script>
+    const MAX_FIELD_TIMELINE_ITEMS = 5;
+    const MAX_ADMIN_ARCHIVE_ITEMS = 30; // アーカイブの上限（30件超過分は古い順に自動削除）
+
+    function getDateKey(dateObj = new Date()) {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const d = String(dateObj.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function formatDisplayDate(dateKey) {
+      if (!dateKey) return '日付不明';
+      const parts = dateKey.split('-');
+      if (parts.length !== 3) return dateKey;
+      return `${Number(parts[1])}月${Number(parts[2])}日`;
+    }
+
+    let appState = {
+      currentStaff: "渡辺 (新人)",
+      activeResidentKey: null,
+      pinCode: "1234",
+      activeDateKey: getDateKey(),
+      residents: {
+        suzuki: {
+          id: "RES-1024-QR",
+          name: "鈴木 一郎 様",
+          age: 79,
+          careLevel: "要介護1",
+          prescription: "朝食後薬 (1種類 / 整腸剤)",
+          wisdomNote: "ご自身でスムーズに服用できます。",
+          allergies: ["特になし"],
+          riskLevel: "green",
+          medVerified: false,
+          medHoldReason: ""
+        },
+        yamamoto: {
+          id: "RES-4019-QR",
+          name: "山本 勝 様",
+          age: 82,
+          careLevel: "要介護2",
+          prescription: "朝食後薬 (2種類 / 血液サラサラ薬)",
+          wisdomNote: "正面からゆっくりハッキリ話すと安心されます。",
+          allergies: ["ふらつき注意"],
+          riskLevel: "yellow",
+          medVerified: false,
+          medHoldReason: ""
+        },
+        tanaka: {
+          id: "RES-8821-QR",
+          name: "田中 ハナ 様",
+          age: 87,
+          careLevel: "要介護3",
+          prescription: "朝食後薬 (3種類 / 降圧剤・胃薬)",
+          wisdomNote: "右側から優しくお声がけするとスムーズです。",
+          allergies: ["ペニシリン系アレルギー", "嚥下注意"],
+          riskLevel: "red",
+          medVerified: false,
+          medHoldReason: ""
+        }
+      },
+      timeline: [],
+      adminArchive: [],
+      hasUnreadArchiveBadge: false
+    };
+
+    const AI_SAFETY_RULES = [
+      {
+        pattern: /風邪|熱|発熱|咳|せき|のど|喉|鼻水|悪寒|寒気|だる/,
+        level: "danger",
+        badgeText: "🚨 医療連携（服薬保留）",
+        badgeClass: "bg-rose-600 text-white text-xs px-2.5 py-0.5 rounded font-bold",
+        boxClass: "bg-rose-950/90 p-2.5 rounded-lg text-xs text-rose-200 border border-rose-500",
+        action: "【定時薬の一時保留】いつもの薬は一旦飲ませず、検温・SpO2測定のうえ看護師・主治医へ報告してください。解熱剤等の頓服指示や休薬の可否を仰いでください。",
+        isHoldRequired: true
+      },
+      {
+        pattern: /嘔吐|吐き気|下痢|腹痛|胃痛|食欲不振|食べない|飲めない|脱水/,
+        level: "danger",
+        badgeText: "🚨 医療連携（服薬保留）",
+        badgeClass: "bg-rose-600 text-white text-xs px-2.5 py-0.5 rounded font-bold",
+        boxClass: "bg-rose-950/90 p-2.5 rounded-lg text-xs text-rose-200 border border-rose-500",
+        action: "【服薬一時中止】胃腸障害や食事摂取不良時は副作用（低血糖・血圧低下等）が強く出る危険があります。服薬を保留し医師・看護師の指示を仰いでください。",
+        isHoldRequired: true
+      },
+      {
+        pattern: /ふらつき|転倒|めまい|立ちくらみ|血圧|動悸|息切れ/,
+        level: "warning",
+        badgeText: "⚠️ 要注意（バイタル再検）",
+        badgeClass: "bg-amber-600 text-white text-xs px-2.5 py-0.5 rounded font-bold",
+        boxClass: "bg-amber-950/90 p-2.5 rounded-lg text-xs text-amber-200 border border-amber-500",
+        action: "【服薬前バイタル確認】降圧剤等の影響が疑われます。服薬前に血圧・脈拍を再測定し、基準値外の場合は看護師へ報告して休薬指示を確認してください。",
+        isHoldRequired: true
+      },
+      {
+        pattern: /拒薬|飲まない|むせ|飲み込み|誤嚥/,
+        level: "warning",
+        badgeText: "⚠️ 要注意（嚥下・服薬支援）",
+        badgeClass: "bg-amber-600 text-white text-xs px-2.5 py-0.5 rounded font-bold",
+        boxClass: "bg-amber-950/90 p-2.5 rounded-lg text-xs text-amber-200 border border-amber-500",
+        action: "【無理な投与禁止】誤嚥防止のため無理に飲ませず、看護師・薬剤師へ服薬ゼリーの使用や剤形変更（粉砕・簡易懸濁）を相談してください。",
+        isHoldRequired: false
+      },
+      {
+        pattern: /痛|つら|不眠|眠れない|むくみ|発疹|かゆみ|異常|元気がない/,
+        level: "warning",
+        badgeText: "⚠️ 観察強化・看護師共有",
+        badgeClass: "bg-amber-600 text-white text-xs px-2.5 py-0.5 rounded font-bold",
+        boxClass: "bg-amber-950/90 p-2.5 rounded-lg text-xs text-amber-200 border border-amber-500",
+        action: "【経過観察と共有】バイタルサインを測定し、症状が続く場合は看護師へ報告して処方調整の必要性を確認してください。",
+        isHoldRequired: false
+      }
+    ];
+
+    let cameraStream = null;
+    let scanTimer = null;
+    let isScanLocked = false;
+    let holdTimer = null;
+    let holdStartTime = 0;
+    let lastBeepSecond = -1;
+    let audioCtx = null;
+    let dateCheckTimer = null;
+    let currentAiEvaluation = { level: "normal", action: "", isHoldRequired: false };
+
+    // --- 効果音生成（Web Audio API） ---
+    function getAudioContext() {
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) {
+          audioCtx = new AudioContextClass();
+        }
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      return audioCtx;
+    }
+
+    function playCountBeep(step) {
+      const ctx = getAudioContext();
+      if (!ctx) return;
+
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      const freqs = [587.33, 659.25, 739.99];
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freqs[step] || 587.33, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(now);
+      osc.stop(now + 0.15);
+    }
+
+    function playCompleteChime() {
+      const ctx = getAudioContext();
+      if (!ctx) return;
+
+      const now = ctx.currentTime;
+      const notes = [
+        { freq: 880.00, start: 0, duration: 0.18 },
+        { freq: 1174.66, start: 0.12, duration: 0.42 }
+      ];
+
+      notes.forEach(n => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(n.freq, now + n.start);
+
+        gain.gain.setValueAtTime(0.001, now + n.start);
+        gain.gain.exponentialRampToValueAtTime(0.25, now + n.start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + n.start + n.duration);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(now + n.start);
+        osc.stop(now + n.start + n.duration + 0.02);
+      });
+    }
+
+    window.onload = function() {
+      loadStoredData();
+      updateDateDisplay();
+      archivePreviousDayRecords(getDateKey(), true);
+      enforceTimelineLimit(false);
+      enforceArchiveLimit();
+      updateAdminArchiveBadge();
+      renderResidentDetail();
+      syncMedicationTab();
+      renderTimeline();
+      generateDailyReport();
+
+      dateCheckTimer = setInterval(() => {
+        const realToday = getDateKey();
+        if (realToday !== appState.activeDateKey) {
+          archivePreviousDayRecords(realToday, true);
+        }
+      }, 30000);
+
+      if (!localStorage.getItem('kaigo_app_visited_v2')) {
+        openGuideModal();
+        localStorage.setItem('kaigo_app_visited_v2', 'true');
+      }
+    };
+
+    function updateDateDisplay() {
+      const label = document.getElementById('currentOperationDateLabel');
+      if (label) {
+        label.textContent = formatDisplayDate(appState.activeDateKey);
+      }
+    }
+
+    function loadStoredData() {
+      try {
+        const savedTimeline = localStorage.getItem('kaigo_app_timeline');
+        if (savedTimeline) appState.timeline = JSON.parse(savedTimeline);
+      } catch (e) {}
+      try {
+        const savedArchive = localStorage.getItem('kaigo_app_admin_archive');
+        if (savedArchive) appState.adminArchive = JSON.parse(savedArchive);
+      } catch (e) {}
+
+      const savedStaff = localStorage.getItem('kaigo_app_staff');
+      if (savedStaff) {
+        appState.currentStaff = savedStaff;
+        const label = document.getElementById('currentStaffLabel');
+        if (label) label.textContent = savedStaff;
+      }
+      const savedPin = localStorage.getItem('kaigo_app_pin');
+      if (savedPin) appState.pinCode = savedPin;
+    }
+
+    function saveAllStorage() {
+      localStorage.setItem('kaigo_app_timeline', JSON.stringify(appState.timeline));
+      localStorage.setItem('kaigo_app_admin_archive', JSON.stringify(appState.adminArchive));
+    }
+
+    // アーカイブ自体も30件を超えたら古いものから自動ローテーション消去してパンクを防ぐ
+    function enforceArchiveLimit() {
+      if (appState.adminArchive.length > MAX_ADMIN_ARCHIVE_ITEMS) {
+        appState.adminArchive = appState.adminArchive.slice(0, MAX_ADMIN_ARCHIVE_ITEMS);
+        saveAllStorage();
+      }
+    }
+
+    function archivePreviousDayRecords(newDateKey, notifyUser) {
+      const oldRecords = appState.timeline.filter(item => {
+        const itemDate = item.dateKey || appState.activeDateKey;
+        return itemDate !== newDateKey;
+      });
+
+      appState.activeDateKey = newDateKey;
+      updateDateDisplay();
+
+      if (oldRecords.length === 0) return;
+
+      appState.timeline = appState.timeline.filter(item => {
+        const itemDate = item.dateKey || newDateKey;
+        return itemDate === newDateKey;
+      });
+
+      const archivedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const archivedWithMeta = oldRecords.map(item => ({
+        ...item,
+        archivedAt: archivedAt,
+        archiveReason: "日付変更による日次一括退避"
+      }));
+
+      appState.adminArchive = [...archivedWithMeta, ...appState.adminArchive];
+      enforceArchiveLimit();
+      appState.hasUnreadArchiveBadge = true;
+      saveAllStorage();
+      updateAdminArchiveBadge();
+      renderTimeline();
+      generateDailyReport();
+
+      if (notifyUser) {
+        const msg = `日付が${formatDisplayDate(newDateKey)}に変わったため、前日分の記録（${oldRecords.length}件）を管理者保管庫へ一括保存し、現場画面から削除しました。`;
+        document.getElementById('archiveNoticeText').textContent = msg;
+        document.getElementById('archiveNoticeBanner').classList.remove('hidden');
+
+        document.getElementById('archiveModalDetail').textContent =
+          `日付変更に伴い、前日の現場記録（${oldRecords.length}件）をすべて管理者保管庫へ一括保存し、現場端末のメモ一覧をリセットしました。`;
+        document.getElementById('archiveCompleteModal').classList.remove('hidden');
+      }
+    }
+
+    function simulateNextDayRollover() {
+      if (appState.timeline.length === 0) {
+        alert('現在、現場画面に退避対象の記録がありません。先に現場メモを1件以上保存してからテストしてください。');
+        return;
+      }
+      closeAdminArchiveModal();
+
+      const parts = appState.activeDateKey.split('-').map(Number);
+      const nextDate = new Date(parts[0], parts[1] - 1, parts[2] + 1);
+      const nextDateKey = getDateKey(nextDate);
+
+      Object.values(appState.residents).forEach(r => {
+        r.medVerified = false;
+      });
+      renderResidentDetail();
+      syncMedicationTab();
+
+      archivePreviousDayRecords(nextDateKey, true);
+    }
+
+    function enforceTimelineLimit(notifyUser) {
+      if (appState.timeline.length <= MAX_FIELD_TIMELINE_ITEMS) return;
+
+      const overflowItems = appState.timeline.slice(MAX_FIELD_TIMELINE_ITEMS);
+      appState.timeline = appState.timeline.slice(0, MAX_FIELD_TIMELINE_ITEMS);
+
+      const archivedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const archivedWithMeta = overflowItems.map(item => ({
+        ...item,
+        archivedAt: archivedAt,
+        archiveReason: "5件上限超過による自動退避"
+      }));
+
+      appState.adminArchive = [...archivedWithMeta, ...appState.adminArchive];
+      enforceArchiveLimit();
+      appState.hasUnreadArchiveBadge = true;
+      saveAllStorage();
+      updateAdminArchiveBadge();
+
+      if (notifyUser) {
+        const targetNames = overflowItems.map(i => i.residentName).join('、');
+        const msg = `管理者側が保存しました。現場端末の古い記録（${overflowItems.length}件：${targetNames}）を削除しました。`;
+
+        document.getElementById('archiveNoticeText').textContent = msg;
+        document.getElementById('archiveNoticeBanner').classList.remove('hidden');
+
+        document.getElementById('archiveModalDetail').textContent =
+          `現場の記録が5件を超えたため、対象データ（${targetNames}）を管理者保管庫へ保存し、現場端末から自動削除しました。`;
+        document.getElementById('archiveCompleteModal').classList.remove('hidden');
+      }
+    }
+
+    function updateAdminArchiveBadge() {
+      const badge = document.getElementById('adminArchiveBadge');
+      if (!badge) return;
+      const count = appState.adminArchive.length;
+      if (count > 0 && appState.hasUnreadArchiveBadge) {
+        badge.textContent = count;
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
+    function closeArchiveCompleteModal() {
+      document.getElementById('archiveCompleteModal').classList.add('hidden');
+      appState.hasUnreadArchiveBadge = false;
+      updateAdminArchiveBadge();
+    }
+
+    function dismissArchiveBanner() {
+      document.getElementById('archiveNoticeBanner').classList.add('hidden');
+    }
+
+    // 保管庫のデータをCSVファイルとして出力（Excel対応UTF-8 BOM付き）
+    function exportArchiveToCSV() {
+      if (appState.adminArchive.length === 0) {
+        alert('CSV出力する保管データがありません。');
+        return;
+      }
+
+      const headers = ['日付', '記録時刻', '利用者名', '担当スタッフ', 'リスク判定', '記録内容', '対応指示', '退避理由'];
+      const rows = appState.adminArchive.map(item => {
+        const riskLabel = item.riskLevel === 'danger' ? '服薬保留・医療連携' : (item.riskLevel === 'warning' ? '要注意' : '正常');
+        return [
+          item.dateKey || appState.activeDateKey,
+          item.timestamp || '',
+          item.residentName || '',
+          item.staff || '',
+          riskLabel,
+          (item.text || '').replace(/"/g, '""'),
+          (item.nextAction || '').replace(/"/g, '""'),
+          item.archiveReason || ''
+        ].map(v => `"${v}"`).join(',');
+      });
+
+      const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `介護のミカタ_保管記録_${getDateKey()}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    }
+
+    // 保管庫の全件一括削除
+    function clearAllAdminArchive() {
+      if (appState.adminArchive.length === 0) {
+        alert('すでに保管庫は空です。');
+        return;
+      }
+      if (confirm(`管理者保管庫内の記録（全 ${appState.adminArchive.length} 件）をすべて削除しますか？
+※必要な場合は先に「CSV出力」で保存してください。`)) {
+        appState.adminArchive = [];
+        appState.hasUnreadArchiveBadge = false;
+        saveAllStorage();
+        updateAdminArchiveBadge();
+        renderAdminArchiveList();
+      }
+    }
+
+    // 日付ごとにグループ化して折りたたみ表示（アコーディオン）にする
+    function renderAdminArchiveList() {
+      const listEl = document.getElementById('adminArchiveList');
+      const countEl = document.getElementById('adminArchiveTotalCount');
+      countEl.textContent = appState.adminArchive.length;
+
+      if (appState.adminArchive.length === 0) {
+        listEl.innerHTML = '<p class="text-xs text-slate-400 text-center py-8">管理者保管庫は空です（日付変更または5件超過で自動保存されます）</p>';
+        return;
+      }
+
+      // 日付（dateKey）ごとにグループ化
+      const groups = {};
+      appState.adminArchive.forEach(item => {
+        const key = item.dateKey || '日付不明';
+        if (!groups[key]) groups[key] = [];
+        groups[key].push(item);
+      });
+
+      const dateKeys = Object.keys(groups).sort((a, b) => b.localeCompare(a));
+
+      listEl.innerHTML = dateKeys.map((dKey, idx) => {
+        const items = groups[dKey];
+        // 一番新しい日付グループだけ最初から開いておき、過去の日は折りたたむ
+        const isOpen = idx === 0 ? 'open' : '';
+        return `
+          <details ${isOpen} class="group bg-slate-50 border border-slate-200 rounded-xl overflow-hidden">
+            <summary class="cursor-pointer bg-sky-100/80 hover:bg-sky-100 px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-sky-950 select-none">
+              <div class="flex items-center gap-2">
+                <i class="fa-solid fa-folder-open text-sky-600"></i>
+                <span>${formatDisplayDate(dKey)} の退避記録</span>
+                <span class="bg-sky-600 text-white text-[10px] px-2 py-0.5 rounded-full">${items.length} 件</span>
+              </div>
+              <i class="fa-solid fa-chevron-down text-sky-700 transition-transform group-open:rotate-180"></i>
+            </summary>
+            <div class="p-2.5 space-y-2 bg-white">
+              ${items.map(item => `
+                <div class="p-2.5 bg-sky-50/50 rounded-lg border border-sky-100 text-xs space-y-1">
+                  <div class="flex justify-between items-center font-bold text-slate-800">
+                    <span>👤 ${item.residentName}</span>
+                    <span class="text-[11px] text-slate-500 font-mono">${item.timestamp} (${item.staff || '担当'})</span>
+                  </div>
+                  <p class="text-slate-700">${item.text}</p>
+                  <p class="text-[10px] text-sky-700">${item.archiveReason || '自動退避済み'}</p>
+                </div>
+              `).join('')}
+            </div>
+          </details>
+        `;
+      }).join('');
+    }
+
+    function openAdminArchiveModal() {
+      appState.hasUnreadArchiveBadge = false;
+      updateAdminArchiveBadge();
+      renderAdminArchiveList();
+      document.getElementById('adminArchiveModal').classList.remove('hidden');
+    }
+
+    function closeAdminArchiveModal() {
+      document.getElementById('adminArchiveModal').classList.add('hidden');
+    }
+
+    function openGuideModal() { document.getElementById('guideModal').classList.remove('hidden'); }
+    function closeGuideModal() { document.getElementById('guideModal').classList.add('hidden'); }
+
+    function openStaffModal() {
+      document.getElementById('pinInput').value = '';
+      document.getElementById('pinErrorMsg').classList.add('hidden');
+      document.getElementById('targetStaffSelect').value = appState.currentStaff;
+      document.getElementById('staffAuthModal').classList.remove('hidden');
+    }
+    function closeStaffModal() { document.getElementById('staffAuthModal').classList.add('hidden'); }
+
+    function verifyAndChangeStaff() {
+      const pin = document.getElementById('pinInput').value;
+      const targetStaff = document.getElementById('targetStaffSelect').value;
+
+      if (pin === appState.pinCode) {
+        appState.currentStaff = targetStaff;
+        localStorage.setItem('kaigo_app_staff', targetStaff);
+        document.getElementById('currentStaffLabel').textContent = targetStaff;
+        closeStaffModal();
+        alert(`スタッフを【${targetStaff}】に切り替えました。`);
+        renderResidentDetail();
+        generateDailyReport();
+      } else {
+        document.getElementById('pinErrorMsg').classList.remove('hidden');
+      }
+    }
+
+    function openChangePinModal() {
+      closeStaffModal();
+      document.getElementById('currentPinInput').value = '';
+      document.getElementById('newPinInput').value = '';
+      document.getElementById('confirmPinInput').value = '';
+      document.getElementById('pinChangeErrorMsg').classList.add('hidden');
+      document.getElementById('pinChangeModal').classList.remove('hidden');
+    }
+    function closeChangePinModal() { document.getElementById('pinChangeModal').classList.add('hidden'); }
+
+    function saveNewPin() {
+      const curPin = document.getElementById('currentPinInput').value;
+      const newPin = document.getElementById('newPinInput').value;
+      const confirmPin = document.getElementById('confirmPinInput').value;
+      const errBox = document.getElementById('pinChangeErrorMsg');
+
+      if (curPin !== appState.pinCode) {
+        errBox.textContent = '現在のPINコードが一致しません';
+        errBox.classList.remove('hidden');
+        return;
+      }
+      if (newPin.length !== 4 || isNaN(newPin)) {
+        errBox.textContent = '新しいPINは数字4桁で入力してください';
+        errBox.classList.remove('hidden');
+        return;
+      }
+      if (newPin !== confirmPin) {
+        errBox.textContent = '新しいPINの再入力が一致しません';
+        errBox.classList.remove('hidden');
+        return;
+      }
+
+      appState.pinCode = newPin;
+      localStorage.setItem('kaigo_app_pin', newPin);
+      closeChangePinModal();
+      alert('PINコードを変更しました！次回から新しいPINをご使用ください。');
+    }
+
+    function stopHoldTimer() {
+      if (holdTimer !== null) {
+        clearInterval(holdTimer);
+        holdTimer = null;
+      }
+      lastBeepSecond = -1;
+    }
+
+    function switchTab(tabId) {
+      stopHoldTimer();
+      document.querySelectorAll('.tab-pane').forEach(p => p.classList.add('hidden'));
+      const targetPane = document.getElementById(tabId);
+      if (targetPane) targetPane.classList.remove('hidden');
+
+      document.querySelectorAll('.nav-btn').forEach(b => {
+        b.classList.remove('text-teal-600', 'font-bold');
+        b.classList.add('text-slate-400');
+      });
+      const nav = document.getElementById('nav-' + tabId);
+      if (nav) {
+        nav.classList.remove('text-slate-400');
+        nav.classList.add('text-teal-600', 'font-bold');
+      }
+
+      if (tabId === 'tab-profile') renderResidentDetail();
+      if (tabId === 'tab-medication') syncMedicationTab();
+      if (tabId === 'tab-report') generateDailyReport();
+    }
+
+    function selectResident(key) {
+      stopHoldTimer();
+      appState.activeResidentKey = key;
+      const res = appState.residents[key];
+      const banner = document.getElementById('bannerResidentName');
+      if (banner && res) {
+        banner.textContent = `${res.name} (${res.age}歳 / ${res.careLevel})`;
+      }
+      renderResidentDetail();
+      syncMedicationTab();
+    }
+
+    function manualSelectResident(key) {
+      selectResident(key);
+      switchTab('tab-profile');
+    }
+
+    function processScannedQRText(qrText) {
+      if (isScanLocked) return;
+
+      const foundKey = Object.keys(appState.residents).find(
+        k => qrText.includes(appState.residents[k].id) || qrText.includes(k)
+      );
+
+      if (foundKey) {
+        isScanLocked = true;
+        selectResident(foundKey);
+        closeQRModal();
+
+        if (navigator.vibrate) navigator.vibrate(100);
+        switchTab('tab-profile');
+      }
+    }
+
+    async function openQRModal() {
+      stopHoldTimer();
+      isScanLocked = false;
+      document.getElementById('qrModal').classList.remove('hidden');
+      const video = document.getElementById('cameraVideo');
+      const statusText = document.getElementById('scanStatusText');
+      const placeholder = document.getElementById('scanPlaceholder');
+
+      try {
+        cameraStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { exact: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }
+        }).catch(() => {
+          return navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+        });
+
+        video.srcObject = cameraStream;
+        video.setAttribute("playsinline", true);
+        await video.play();
+        video.classList.remove('hidden');
+        placeholder.classList.add('hidden');
+
+        if (scanTimer) clearInterval(scanTimer);
+        scanTimer = setInterval(scanCameraFrame, 120);
+      } catch (err) {
+        statusText.textContent = "カメラ起動失敗。下の「手動切替」をご利用ください。";
+      }
+    }
+
+    function scanCameraFrame() {
+      if (isScanLocked) return;
+      const video = document.getElementById('cameraVideo');
+      const canvas = document.getElementById('qrCanvas');
+      if (video && video.readyState === video.HAVE_ENOUGH_DATA) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+
+        const code = jsQR(imageData.data, imageData.width, imageData.height, {
+          inversionAttempts: "attemptBoth",
+        });
+
+        if (code && code.data) {
+          processScannedQRText(code.data);
+        }
+      }
+    }
+
+    function closeQRModal() {
+      if (scanTimer) { clearInterval(scanTimer); scanTimer = null; }
+      if (cameraStream) {
+        cameraStream.getTracks().forEach(t => t.stop());
+        cameraStream = null;
+      }
+      document.getElementById('cameraVideo').classList.add('hidden');
+      document.getElementById('scanPlaceholder').classList.remove('hidden');
+      document.getElementById('qrModal').classList.add('hidden');
+    }
+
+    function renderResidentDetail() {
+      const cardContainer = document.getElementById('residentDetailCard');
+      if (!cardContainer) return;
+
+      if (!appState.activeResidentKey) {
+        cardContainer.innerHTML = `<div class="bg-white rounded-2xl p-6 text-center border-2 border-dashed border-slate-300"><p class="font-bold text-slate-600 text-sm">QRコードが照合されていません</p><p class="text-xs text-slate-400 mt-1">上のボタンからスキャンまたは選択してください</p></div>`;
+        return;
+      }
+
+      const res = appState.residents[appState.activeResidentKey];
+      const trafficHeaderBg = res.riskLevel === 'red' ? 'bg-rose-600 text-white' : (res.riskLevel === 'yellow' ? 'bg-amber-500 text-white' : 'bg-emerald-600 text-white');
+      const trafficBadgeText = res.riskLevel === 'red' ? '🚨 重度注意・アレルギー有' : (res.riskLevel === 'yellow' ? '⚠️ 観察注意事項あり' : '🟢 正常');
+
+      cardContainer.innerHTML = `
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="${trafficHeaderBg} px-4 py-3 flex items-center justify-between font-bold text-sm">
+            <span>${trafficBadgeText}</span>
+            <span class="bg-black/20 px-2.5 py-0.5 rounded font-mono text-xs">ID: ${res.id}</span>
+          </div>
+          <div class="p-4 space-y-3">
+            <div class="flex items-baseline justify-between">
+              <h3 class="font-extrabold text-2xl text-slate-900">${res.name}</h3>
+              <span class="text-xs font-bold text-slate-500">${res.age}歳 / ${res.careLevel}</span>
+            </div>
+            ${res.medHoldReason ? `
+              <div class="bg-rose-600 text-white rounded-xl p-3 text-xs font-bold space-y-1 animate-pulse">
+                <p>🚨 体調異常による服薬保留アラート発令中</p>
+                <p class="font-normal text-rose-100">理由: ${res.medHoldReason}</p>
+              </div>
+            ` : ''}
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-700 flex justify-between items-center">
+              <span>💊 定時処方薬:</span>
+              <strong class="text-teal-700">${res.prescription}</strong>
+            </div>
+            <div class="bg-teal-50 border border-teal-200 rounded-xl p-3.5 text-sm text-teal-900 font-medium leading-relaxed">
+              <span class="font-bold text-teal-700 block text-xs mb-0.5">⭐ ケアの知恵・接し方:</span>
+              ${res.wisdomNote}
+            </div>
+            <div class="bg-rose-50 border border-rose-200 rounded-xl p-3.5 text-sm text-rose-900 font-bold leading-relaxed">
+              <span class="text-xs text-rose-700 block mb-0.5">🛡️ アレルギー・安全上の注意:</span>
+              ${res.allergies.join(' / ')}
+            </div>
+            <button type="button" onclick="switchTab('tab-medication')" class="md:hidden w-full bg-slate-800 text-teal-300 font-bold text-sm py-3.5 rounded-xl shadow flex items-center justify-center gap-2"><i class="fa-solid fa-pills"></i> この利用者の服薬チェックへ進む</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function clearMedHoldAlert() {
+      if (!appState.activeResidentKey) return;
+      if (confirm('看護師・医師へ報告し、本日の服薬可否の指示を確認しましたか？')) {
+        appState.residents[appState.activeResidentKey].medHoldReason = "";
+        renderResidentDetail();
+        syncMedicationTab();
+      }
+    }
+
+    function syncMedicationTab() {
+      stopHoldTimer();
+      const container = document.getElementById('medicationContent');
+      const headerBadge = document.getElementById('medHeaderBadge');
+      if (!container) return;
+
+      if (!appState.activeResidentKey) {
+        if (headerBadge) {
+          headerBadge.textContent = "手動長押し必須";
+          headerBadge.className = "bg-emerald-100 text-emerald-800 text-xs font-bold px-2.5 py-0.5 rounded-full";
+        }
+        container.innerHTML = `<p class="text-sm text-slate-400 text-center py-6">先に①照会エリアで利用者を選択してください</p>`;
+        return;
+      }
+
+      const res = appState.residents[appState.activeResidentKey];
+      const isAlreadyVerified = res.medVerified;
+      const hasHoldAlert = Boolean(res.medHoldReason);
+
+      if (headerBadge) {
+        if (hasHoldAlert) {
+          headerBadge.textContent = "🚨 服薬一時保留中";
+          headerBadge.className = "bg-rose-600 text-white text-xs font-bold px-2.5 py-0.5 rounded-full";
+        } else {
+          headerBadge.textContent = "手動長押し必須";
+          headerBadge.className = "bg-emerald-100 text-emerald-800 text-xs font-bold px-2.5 py-0.5 rounded-full";
+        }
+      }
+
+      if (hasHoldAlert && !isAlreadyVerified) {
+        container.innerHTML = `
+          <div class="bg-rose-50 border-2 border-rose-500 rounded-2xl p-4 space-y-3 text-rose-950">
+            <div class="flex items-center gap-2 text-rose-700 font-extrabold text-base">
+              <i class="fa-solid fa-triangle-exclamation text-xl"></i>
+              <span>体調異常のため定時薬を一時保留中</span>
+            </div>
+            <p class="text-xs bg-white p-2.5 rounded-lg border border-rose-200 font-bold text-rose-800">
+              記録内容: ${res.medHoldReason}
+            </p>
+            <p class="text-xs leading-relaxed font-medium">
+              発熱・風邪・胃腸症状などの体調変化がある状態でいつもの薬を服用すると、急変や副作用悪化の恐れがあります。<br>
+              <strong>自己判断で飲ませず、必ず看護師・主治医へ報告して「本日の定時薬の休薬」または「頓服薬（解熱剤等）の処方指示」を確認してください。</strong>
+            </p>
+            <button type="button" onclick="clearMedHoldAlert()" class="w-full bg-rose-600 hover:bg-rose-700 text-white font-bold py-3 rounded-xl text-xs shadow transition">
+              <i class="fa-solid fa-user-nurse"></i> 看護師・医師の指示を確認済み（ロック解除）
+            </button>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = `
+        <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:justify-between gap-2 text-sm">
+          <div><p class="text-xs text-slate-500">対象利用者</p><p class="font-bold text-slate-900 text-base">${res.name}</p></div>
+          <div class="sm:text-right"><p class="text-xs text-slate-500">本日の処方薬</p><p class="font-bold text-teal-700 text-base">${res.prescription}</p></div>
+        </div>
+        <div class="pt-2 text-center space-y-3">
+          <p class="font-bold text-slate-700 text-xs">誤薬防止のため、服薬確認後に【3秒間長押し】してください（カウント音＆完了音付き）</p>
+          <button id="holdButton" class="prevent-ios-select w-full py-7 ${isAlreadyVerified ? 'bg-emerald-600' : 'bg-teal-600 hover:bg-teal-700'} text-white font-extrabold rounded-2xl text-lg shadow-lg relative overflow-hidden transition">
+            <span id="holdText" class="relative z-10">${isAlreadyVerified ? '✅ 服薬確認済み' : '3秒間 長押しして服薬完了'}</span>
+            <div id="holdProgress" class="absolute top-0 left-0 bottom-0 bg-teal-900/50 w-0"></div>
+          </button>
+          <div id="verificationResult" class="${isAlreadyVerified ? '' : 'hidden'} bg-emerald-100 border border-emerald-500 rounded-xl p-3 text-emerald-900 font-bold text-sm flex items-center justify-between">
+            <span>✅ ${appState.currentStaff} が服薬完了を確認しました</span>
+            <button type="button" onclick="openQRModal()" class="bg-emerald-700 text-white text-xs px-3 py-1.5 rounded-lg">次の人をスキャン</button>
+          </div>
+        </div>
+      `;
+
+      const btn = document.getElementById('holdButton');
+      if (btn && !isAlreadyVerified) {
+        btn.addEventListener('touchstart', startHold, { passive: false });
+        btn.addEventListener('touchend', cancelHold, { passive: false });
+        btn.addEventListener('touchcancel', cancelHold, { passive: false });
+        btn.addEventListener('mousedown', startHold);
+        btn.addEventListener('mouseup', cancelHold);
+        btn.addEventListener('mouseleave', cancelHold);
+      }
+    }
+
+    function startHold(e) {
+      if (e && e.cancelable) e.preventDefault();
+      if (!appState.activeResidentKey) return;
+      if (appState.residents[appState.activeResidentKey]?.medVerified) return;
+
+      stopHoldTimer();
+
+      getAudioContext();
+      playCountBeep(0);
+      lastBeepSecond = 0;
+
+      holdStartTime = Date.now();
+      const progressBar = document.getElementById('holdProgress');
+      const textSpan = document.getElementById('holdText');
+      if (textSpan) textSpan.textContent = '確認中... あと 3 秒';
+
+      holdTimer = setInterval(() => {
+        const elapsed = Date.now() - holdStartTime;
+        const progress = Math.min((elapsed / 3000) * 100, 100);
+        if (progressBar) progressBar.style.width = progress + '%';
+
+        const currentSecond = Math.floor(elapsed / 1000);
+        if (currentSecond < 3 && currentSecond > lastBeepSecond) {
+          lastBeepSecond = currentSecond;
+          playCountBeep(currentSecond);
+          if (textSpan) textSpan.textContent = `確認中... あと ${3 - currentSecond} 秒`;
+        }
+
+        if (elapsed >= 3000) {
+          stopHoldTimer();
+          playCompleteChime();
+
+          appState.residents[appState.activeResidentKey].medVerified = true;
+          if (textSpan) textSpan.textContent = '✅ 服薬確認済み';
+
+          const btn = document.getElementById('holdButton');
+          if (btn) {
+            btn.classList.remove('bg-teal-600', 'hover:bg-teal-700');
+            btn.classList.add('bg-emerald-600');
+          }
+          const resContainer = document.getElementById('verificationResult');
+          if (resContainer) resContainer.classList.remove('hidden');
+          if (navigator.vibrate) navigator.vibrate(200);
+
+          generateDailyReport();
+        }
+      }, 50);
+    }
+
+    function cancelHold() {
+      stopHoldTimer();
+      const progressBar = document.getElementById('holdProgress');
+      const textSpan = document.getElementById('holdText');
+      if (!appState.residents[appState.activeResidentKey]?.medVerified) {
+        if (progressBar) progressBar.style.width = '0%';
+        if (textSpan) textSpan.textContent = '3秒間 長押しして服薬完了';
+      }
+    }
+
+    function toggleVoiceInput() {
+      const input = document.getElementById('memoInput');
+      const resName = appState.activeResidentKey ? appState.residents[appState.activeResidentKey].name : '全体';
+      input.value = `【音声入力】${resName}: 微熱と風邪の症状あり。少しだるそうにされています。`;
+      updateAiAnalysis();
+    }
+
+    function updateAiAnalysis() {
+      const val = document.getElementById('memoInput').value.trim();
+      const summaryText = document.getElementById('aiSummaryText');
+      const nextActionText = document.getElementById('aiNextActionText');
+      const riskBadge = document.getElementById('aiRiskBadge');
+      const actionBox = document.getElementById('aiActionBox');
+
+      if (!val) {
+        riskBadge.textContent = "🟢 正常";
+        riskBadge.className = "bg-emerald-900 text-emerald-300 text-xs px-2.5 py-0.5 rounded";
+        actionBox.className = "bg-slate-800 p-2.5 rounded-lg text-xs text-teal-300 border border-slate-700";
+        summaryText.textContent = "要約結果がここに表示されます...";
+        nextActionText.textContent = "入力内容に応じて自動提示されます...";
+        currentAiEvaluation = { level: "normal", action: "", isHoldRequired: false };
+        return;
+      }
+
+      summaryText.textContent = "・" + val;
+      const matchedRule = AI_SAFETY_RULES.find(rule => rule.pattern.test(val));
+
+      if (matchedRule) {
+        riskBadge.textContent = matchedRule.badgeText;
+        riskBadge.className = matchedRule.badgeClass;
+        actionBox.className = matchedRule.boxClass;
+        nextActionText.textContent = matchedRule.action;
+        currentAiEvaluation = {
+          level: matchedRule.level,
+          action: matchedRule.action,
+          isHoldRequired: matchedRule.isHoldRequired
+        };
+      } else {
+        riskBadge.textContent = "🟢 正常";
+        riskBadge.className = "bg-emerald-900 text-emerald-300 text-xs px-2.5 py-0.5 rounded";
+        actionBox.className = "bg-slate-800 p-2.5 rounded-lg text-xs text-teal-300 border border-slate-700";
+        const msg = "通常通りのバイタルチェックと定時服薬確認を継続してください。";
+        nextActionText.textContent = msg;
+        currentAiEvaluation = { level: "normal", action: msg, isHoldRequired: false };
+      }
+    }
+
+    function saveNoteToTimeline() {
+      const text = document.getElementById('memoInput').value;
+      if (!text.trim()) return;
+
+      const realToday = getDateKey();
+      if (realToday !== appState.activeDateKey) {
+        archivePreviousDayRecords(realToday, false);
+      }
+
+      const res = appState.activeResidentKey ? appState.residents[appState.activeResidentKey] : { name: "全体申し送り" };
+      const nextAction = document.getElementById('aiNextActionText').textContent;
+
+      if (appState.activeResidentKey && currentAiEvaluation.isHoldRequired) {
+        appState.residents[appState.activeResidentKey].medHoldReason = text;
+        renderResidentDetail();
+        syncMedicationTab();
+      }
+
+      appState.timeline.unshift({
+        residentName: res.name,
+        text: text,
+        nextAction: nextAction,
+        riskLevel: currentAiEvaluation.level,
+        staff: appState.currentStaff,
+        dateKey: appState.activeDateKey,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      });
+
+      const wasOverflowed = appState.timeline.length > MAX_FIELD_TIMELINE_ITEMS;
+      enforceTimelineLimit(true);
+      saveAllStorage();
+      renderTimeline();
+      generateDailyReport();
+      document.getElementById('memoInput').value = '';
+      updateAiAnalysis();
+
+      if (!wasOverflowed) {
+        if (appState.activeResidentKey && currentAiEvaluation.isHoldRequired) {
+          alert(`⚠️ 体調異常を記録しました。
+【${res.name}】のお薬チェック画面に「服薬一時保留アラート」を設定しました。`);
+        } else {
+          alert('タイムライン日報へ保存しました！');
+        }
+      }
+    }
+
+    function renderTimeline() {
+      document.getElementById('timelineContainer').innerHTML = appState.timeline.map(i => {
+        const badgeHtml = i.riskLevel === 'danger'
+          ? '<span class="bg-rose-600 text-white text-[10px] px-2 py-0.5 rounded font-bold">🚨 服薬保留・医療連携</span>'
+          : (i.riskLevel === 'warning' ? '<span class="bg-amber-500 text-white text-[10px] px-2 py-0.5 rounded font-bold">⚠️ 要注意</span>' : '');
+
+        const boxStyle = i.riskLevel === 'danger'
+          ? 'bg-rose-50 border-rose-300 text-rose-900'
+          : (i.riskLevel === 'warning' ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-teal-50 border-teal-300 text-teal-900');
+
+        return `
+          <div class="p-3.5 bg-slate-50 rounded-xl text-sm space-y-2 border border-slate-200">
+            <div class="flex justify-between items-center text-slate-800 font-bold border-b border-slate-200 pb-1.5">
+              <div class="flex items-center gap-1.5">
+                <span>👤 ${i.residentName}</span>
+                ${badgeHtml}
+              </div>
+              <span class="text-xs text-slate-500 font-mono">${i.timestamp} (${i.staff || '担当'})</span>
+            </div>
+            <div>
+              <span class="text-xs text-slate-500 block">📝 記録内容:</span>
+              <p class="text-slate-800 text-sm mt-0.5">${i.text}</p>
+            </div>
+            ${i.nextAction && !i.nextAction.includes("自動提示") ? `
+              <div class="${boxStyle} border p-2.5 rounded-lg text-xs font-medium">
+                📌 <strong>処方・服薬の対応指示:</strong>
+                <p class="mt-0.5 leading-relaxed">${i.nextAction}</p>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('') || '<p class="text-xs text-slate-400 text-center py-4">本日の記録はまだありません</p>';
+    }
+
+    function generateDailyReport() {
+      document.getElementById('reportStaff').textContent = appState.currentStaff;
+      const verifiedCount = Object.values(appState.residents).filter(r => r.medVerified).length;
+      document.getElementById('reportMedStatus').textContent = `3名中 ${verifiedCount}名 完了`;
+
+      const handoverContainer = document.getElementById('reportHandover');
+      if (appState.timeline.length > 0) {
+        handoverContainer.innerHTML = appState.timeline.map(t => `
+          <div class="border-b border-slate-200 pb-2 mb-2 last:border-none last:pb-0 last:mb-0">
+            <span class="font-bold text-teal-800">[${t.timestamp} ${t.residentName}]</span> ${t.text}
+            ${t.nextAction && !t.nextAction.includes("自動提示") ? `<br><span class="${t.riskLevel === 'danger' ? 'text-rose-700' : 'text-teal-700'} font-bold">└ 対応指示:</span> ${t.nextAction}` : ''}
+          </div>
+        `).join('');
+      } else {
+        handoverContainer.textContent = "記録なし";
+      }
+    }
+  </script>
+</body>
+</html>
